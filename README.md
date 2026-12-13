@@ -16,21 +16,6 @@ The project is useful for students and beginners who want to practice individual
 
 ---
 
-## Table of Contents
-
-1. [About the Project](#about-the-project)
-2. [How It Works](#how-it-works)
-3. [Features](#features)
-4. [Results](#results)
-5. [Limitations](#limitations)
-6. [Requirements](#requirements)
-7. [How to Run](#how-to-run)
-8. [How the Project Was Built](#how-the-project-was-built)
-9. [Project Structure](#project-structure)
-10. [Troubleshooting](#troubleshooting)
-
----
-
 ## About the Project
 
 The goal of this project is to turn microphone audio into readable musical information. Instead of only displaying a waveform, the application analyzes the periodic characteristics of a recorded sound and converts the detected frequency into a standard musical note.
@@ -186,69 +171,18 @@ The required dependencies are stored in `requirements.txt`:
 
 ## How to Run
 
-### Step 1: Open the Project Folder
+Open the project folder and run `main.py` using Python. Make sure the required Python packages are already installed before opening the application.
 
-Open a terminal and move into the project directory.
+When the application window appears:
 
-```powershell
-cd "C:\Users\user\OneDrive\Documents\Audio Flute Key Identifier"
-```
-
-### Step 2: Create a Virtual Environment
-
-```powershell
-py -m venv .venv
-```
-
-### Step 3: Activate the Environment
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-If PowerShell blocks the activation script:
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\.venv\Scripts\Activate.ps1
-```
-
-### Step 4: Install Dependencies
-
-```powershell
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-### Step 5: Launch the Application
-
-Using the virtual environment:
-
-```powershell
-python main.py
-```
-
-Or using the Windows Python launcher:
-
-```powershell
-py main.py
-```
-
-### Using Live Mode
-
-1. Make sure the microphone is selected in Windows.
-2. Click **START LIVE**.
-3. Play one clear, sustained flute note.
-4. View the note, frequency, confidence, and cents deviation.
-5. Click **STOP** to end live detection.
-
-### Using Recording and Analysis
-
-1. Click **RECORD**.
-2. Record at least 0.25 seconds of the flute performance.
-3. Click **STOP**.
-4. Click **ANALYZE**.
-5. Review the detected note sequence.
+1. Make sure the desired microphone is selected in Windows.
+2. Click **START LIVE** to begin detecting flute notes in real time.
+3. Play one clear and sustained flute note near the microphone.
+4. View the detected note, frequency, confidence, cents deviation, input level, spectrum, and spectrogram.
+5. Click **STOP** to finish live detection.
+6. To analyze a performance, click **RECORD** and play the flute for at least 0.25 seconds.
+7. Click **STOP** after recording, then click **ANALYZE**.
+8. Review the displayed sequence of detected notes.
 
 ---
 
@@ -307,58 +241,3 @@ The project includes `test_pitch_accuracy.py` for synthetic pitch regression che
 
 ---
 
-## Project Structure
-
-```text
-.
-├── main.py                 # Application entry point and main UI
-├── test_pitch_accuracy.py  # Synthetic pitch-detection tests
-├── config.py               # Shared audio and application settings
-├── requirements.txt        # Python dependencies
-├── README.md               # Project documentation
-├── audio/
-│   ├── processor.py        # Filtering, DC removal, RMS, and noise reduction
-│   └── recorder.py         # Microphone input stream
-├── detection/
-│   ├── notes.py            # Frequency-to-note conversion
-│   └── pitch.py            # Pitch and harmonic detection
-├── gui/
-│   ├── app.py              # GUI application implementation
-│   ├── theme.py            # Interface colors and fonts
-│   └── widgets.py          # Custom interface widgets
-└── utils/
-    └── smooth.py           # Note smoothing utilities
-```
-
-The application entry point is `main.py`. The files inside `audio`, `detection`, `gui`, and `utils` may contain modular implementations in addition to the primary implementation used by `main.py`.
-
----
-
-## Troubleshooting
-
-### No Microphone Input
-
-- Verify that the microphone is connected and enabled in Windows.
-- Enable microphone permission for desktop applications.
-- Select the intended microphone as the Windows input device.
-- Close applications that are exclusively using the microphone.
-- Restart the app after changing the input device.
-
-### No Notes Detected
-
-- Move the microphone closer to the flute.
-- Play one sustained note at a time.
-- Reduce fan, conversation, and room noise.
-- Make sure the note is within 240–2200 Hz.
-- Increase the microphone input volume without clipping.
-
-### Matplotlib or Tkinter Errors
-
-Reinstall the dependencies:
-
-```powershell
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-Confirm that the Python installation includes Tkinter support.
