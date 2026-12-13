@@ -24,7 +24,7 @@ Flute Key Identifier is a Windows desktop application for live pitch monitoring 
 - Designed for clear, monophonic flute recordings
 - Recording analysis requires at least 0.25 seconds of audio
 - Reliable note segments must last at least 0.10 seconds
-- The pitch detector uses FFT, harmonic product spectrum, and harmonic confidence checks
+- The pitch detector combines YIN-style periodicity analysis with FFT refinement and harmonic verification
 - Polyphonic or heavily noisy recordings may not produce reliable results
 
 ## Requirements

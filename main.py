@@ -349,50 +349,130 @@ class PitchDetector:
             return None, 0.0
 
         n = x.size
+        x = np.asarray(x, dtype=np.float64)
+
+        # YIN-style difference is more stable for monophonic flute tones than
+        # choosing the highest FFT/HPS bin. It measures periodicity directly.
+        tau_min = max(2, int(round(self.sample_rate / self.max_frequency)))
+        tau_max = min(n // 2, int(round(self.sample_rate / self.min_frequency)))
+        tau_max = max(tau_min + 2, tau_max)
+
+        difference = np.zeros(tau_max + 1, dtype=np.float64)
+        for tau in range(1, tau_max + 1):
+            delta = x[:n - tau] - x[tau:]
+            difference[tau] = float(np.dot(delta, delta))
+
+        cumulative = np.zeros(tau_max + 1, dtype=np.float64)
+        running = 0.0
+        for tau in range(1, tau_max + 1):
+            running += difference[tau]
+            cumulative[tau] = difference[tau] * tau / (running + 1e-12)
+
+        chosen_tau = None
+        threshold = 0.18
+        for tau in range(tau_min, tau_max - 1):
+            if cumulative[tau] < threshold:
+                while tau + 1 <= tau_max - 1 and cumulative[tau + 1] < cumulative[tau]:
+                    tau += 1
+                chosen_tau = tau
+                break
+
+        if chosen_tau is None:
+            candidates = np.flatnonzero(cumulative[tau_min:tau_max - 1] < 0.28)
+            if candidates.size:
+                chosen_tau = int(candidates[0]) + tau_min
+            else:
+                chosen_tau = int(np.argmin(cumulative[tau_min:tau_max - 1])) + tau_min
+
+        if chosen_tau <= 0:
+            return None, 0.0
+
+        tau = float(chosen_tau)
+        if 1 < chosen_tau < tau_max:
+            a = float(cumulative[chosen_tau - 1])
+            b = float(cumulative[chosen_tau])
+            c = float(cumulative[chosen_tau + 1])
+            denom = a - 2.0 * b + c
+            if abs(denom) > 1e-12:
+                shift = 0.5 * (a - c) / denom
+                tau += float(np.clip(shift, -0.5, 0.5))
+
+        yin_frequency = self.sample_rate / tau
+        if not (self.min_frequency <= yin_frequency <= self.max_frequency):
+            return None, 0.0
+
+        # Harmonic verification prevents a weak subharmonic or unrelated
+        # periodic component from being accepted as the fundamental.
         windowed = x * self._window(n)
         spectrum = np.fft.rfft(windowed)
         magnitude = np.abs(spectrum)
         freqs = np.fft.rfftfreq(n, d=1.0 / self.sample_rate)
-
-        hps = self._hps(magnitude)
         band = (freqs >= self.min_frequency) & (freqs <= self.max_frequency)
         if not np.any(band):
             return None, 0.0
         band_idx = np.flatnonzero(band)
-        band_hps = hps[band_idx]
-        if band_hps.size == 0 or not np.any(band_hps > 0):
-            return None, 0.0
-
-        rel = int(np.argmax(band_hps))
-        abs_peak = int(band_idx[rel])
-
-        peak_bin_f = self._parabolic(magnitude, abs_peak)
-        peak_bin_i = max(0, min(len(magnitude) - 1, int(round(peak_bin_f))))
-
         bin_hz = self.sample_rate / n
-        frequency = peak_bin_f * bin_hz
-        if not (self.min_frequency <= frequency <= self.max_frequency):
-            return None, 0.0
-
-        peak_value = float(magnitude[peak_bin_i])
         median_value = float(np.median(magnitude[band_idx])) + 1e-12
+
+        # Refine frequency using the strongest local FFT peak near YIN.
+        search_hz = max(12.0, yin_frequency * 0.025)
+        fft_band = (freqs >= yin_frequency - search_hz) & (
+            freqs <= yin_frequency + search_hz)
+        fft_idx = np.flatnonzero(fft_band)
+        if fft_idx.size:
+            peak_idx = int(fft_idx[np.argmax(magnitude[fft_idx])])
+            peak_bin_f = self._parabolic(magnitude, peak_idx)
+            fft_frequency = peak_bin_f * bin_hz
+            if self.min_frequency <= fft_frequency <= self.max_frequency:
+                yin_error = abs(fft_frequency - yin_frequency)
+                if yin_error <= search_hz:
+                    yin_frequency = fft_frequency
+
+        # Recheck likely octave variants. A 2:1 harmonic ambiguity is
+        # resolved toward the variant with the strongest corresponding FFT peak.
+        candidates = [yin_frequency]
+        lower = yin_frequency / 2.0
+        upper = yin_frequency * 2.0
+        if self.min_frequency <= lower <= self.max_frequency:
+            candidates.append(lower)
+        if self.min_frequency <= upper <= self.max_frequency:
+            candidates.append(upper)
+
+        best_frequency = yin_frequency
+        best_score = -1.0
+        for candidate in candidates:
+            harmonic_hits = 0
+            harmonic_energy = 0.0
+            for h in (1, 2, 3, 4):
+                target = candidate * h
+                if target >= freqs[-1]:
+                    break
+                target_bin = int(round(target / bin_hz))
+                lo = max(0, target_bin - 2)
+                hi = min(len(magnitude), target_bin + 3)
+                local = float(magnitude[lo:hi].max())
+                harmonic_energy += local
+                if local > median_value * 2.5:
+                    harmonic_hits += 1
+            score = harmonic_hits + 0.00001 * harmonic_energy
+            if abs(candidate - yin_frequency) <= 1e-6:
+                score += 0.15
+            if score > best_score:
+                best_score = score
+                best_frequency = candidate
+
+        frequency = best_frequency
+        periodicity = 1.0 - float(np.clip(cumulative[chosen_tau], 0.0, 1.0))
+        peak_bin = int(round(frequency / bin_hz))
+        lo = max(0, peak_bin - 2)
+        hi = min(len(magnitude), peak_bin + 3)
+        peak_value = float(magnitude[lo:hi].max())
         ratio = peak_value / median_value
-        conf = float(1.0 - np.exp(-ratio / 8.0))
+        spectral_conf = float(1.0 - np.exp(-ratio / 8.0))
+        confidence = float(np.clip(0.65 * periodicity + 0.35 * spectral_conf, 0.0, 1.0))
 
-        hits = 0
-        for h in (2, 3, 4):
-            target = frequency * h
-            if target >= freqs[-1]:
-                break
-            tb = int(round(target / bin_hz))
-            lo, hi = max(0, tb - 2), min(len(magnitude), tb + 3)
-            if hi <= lo:
-                continue
-            if float(magnitude[lo:hi].max()) > median_value * 3.0:
-                hits += 1
-        harmonic_conf = min(1.0, hits / 2.0)
-        confidence = float(np.clip(0.6 * conf + 0.4 * harmonic_conf, 0, 1))
-
+        if confidence < 0.30:
+            return None, 0.0
         return float(frequency), confidence
 
     def detect_note(self, signal, max_error_hz=35.0):
